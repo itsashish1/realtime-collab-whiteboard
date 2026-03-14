@@ -1,0 +1,60 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Realtime Whiteboard</title>
+  <style>
+    body { margin: 0; font-family: Segoe UI, sans-serif; background:#0f172a; color:#e2e8f0; }
+    .toolbar { display:flex; gap:8px; padding:10px; background:#111827; position:sticky; top:0; }
+    input, button { padding:8px 10px; border-radius:8px; border:1px solid #334155; background:#1e293b; color:#e2e8f0; }
+    canvas { display:block; width:100vw; height:calc(100vh - 60px); background:#fff; cursor:crosshair; }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <input id="room" placeholder="Room ID" value="cse-lab" />
+    <button id="join">Join</button>
+    <button id="clear">Clear</button>
+    <button id="save">Export PNG</button>
+  </div>
+  <canvas id="board"></canvas>
+  <script>
+    const canvas = document.getElementById('board');
+    const ctx = canvas.getContext('2d');
+    let ws, drawing = false, prev = null;
+    function resize(){ canvas.width = window.innerWidth; canvas.height = window.innerHeight - 60; }
+    resize(); addEventListener('resize', resize);
+    function drawLine(a, b) {
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+      ctx.strokeStyle = '#111827'; ctx.lineWidth = 2; ctx.stroke();
+    }
+    document.getElementById('join').onclick = () => {
+      ws = new WebSocket('ws://localhost:8080');
+      ws.onopen = () => ws.send(JSON.stringify({ type:'join', roomId: document.getElementById('room').value.trim() }));
+      ws.onmessage = (e) => {
+        const msg = JSON.parse(e.data);
+        if (msg.type === 'history') msg.payload.forEach(seg => drawLine(seg.a, seg.b));
+        if (msg.type === 'draw') drawLine(msg.payload.a, msg.payload.b);
+        if (msg.type === 'clear') ctx.clearRect(0,0,canvas.width,canvas.height);
+      }
+    };
+    canvas.onmousedown = (e) => { drawing = true; prev = { x:e.offsetX, y:e.offsetY }; };
+    canvas.onmouseup = () => { drawing = false; prev = null; };
+    canvas.onmousemove = (e) => {
+      if (!drawing || !ws || ws.readyState !== 1) return;
+      const curr = { x:e.offsetX, y:e.offsetY }; drawLine(prev, curr);
+      ws.send(JSON.stringify({ type:'draw', payload:{ a:prev, b:curr } }));
+      prev = curr;
+    };
+    document.getElementById('clear').onclick = () => {
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      if (ws?.readyState === 1) ws.send(JSON.stringify({ type:'clear' }));
+    };
+    document.getElementById('save').onclick = () => {
+      const link = document.createElement('a');
+      link.download = 'whiteboard.png'; link.href = canvas.toDataURL(); link.click();
+    };
+  </script>
+</body>
+</html>
